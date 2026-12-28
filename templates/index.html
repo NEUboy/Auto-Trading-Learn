@@ -1,0 +1,1407 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>量化分析系统</title>
+    <script src="https://unpkg.com/lightweight-charts@4.1.3/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: -apple-system, "Segoe UI", Roboto, sans-serif;
+            background: #131722;
+            color: #d1d4dc;
+            padding: 16px;
+        }
+        .header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            margin-bottom: 12px;
+            flex-wrap: wrap;
+        }
+        select, button {
+            background: #2a2e39;
+            color: #d1d4dc;
+            border: 1px solid #363a45;
+            border-radius: 4px;
+            padding: 6px 10px;
+            font-size: 14px;
+            outline: none;
+        }
+        select:hover, button:hover { border-color: #4f5566; }
+        button { cursor: pointer; }
+        button.active { background: #2962ff; border-color: #2962ff; color: #fff; }
+        button:disabled { opacity: 0.35; cursor: not-allowed; }
+        button.nav-btn { padding: 6px 12px; }
+        .period-btn { min-width: 44px; }
+        #window-size-label { font-size: 13px; color: #787b86; min-width: 28px; text-align: center; }
+        .divider { width: 1px; height: 22px; background: #363a45; }
+        .header-right {
+            margin-left: auto;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        #symbol-input {
+            background: #2a2e39;
+            color: #d1d4dc;
+            border: 1px solid #363a45;
+            border-radius: 4px;
+            padding: 6px 10px;
+            font-size: 14px;
+            width: 130px;
+            outline: none;
+        }
+        #symbol-input:focus { border-color: #2962ff; }
+        #btn-update-data {
+            background: #2962ff;
+            color: #fff;
+            border: 1px solid #2962ff;
+        }
+        #btn-update-data:disabled { opacity: 0.35; cursor: not-allowed; }
+        #chart-area { display: flex; gap: 8px; flex-shrink: 0; }
+        #chart-col { width: 90%; display: flex; flex-direction: column; gap: 10px; position: relative; border-top: 1px solid #4a5065; border: none;}
+        
+        #kline-chart { width: 100%; height: calc(30vh); position: relative; }
+        /* K线图顶部边界线 */
+        #kline-chart::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 70px;
+            height: 1px;
+            background: #4a5065;
+            z-index: 10;
+        }
+        /* K线图底部边界线 */
+        #kline-chart::after {
+            content: "";
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 70px;
+            height: 1px;
+            background: #4a5065;
+            z-index: 10;
+        }
+        #volume-chart { width: 100%; height: calc(20vh); position: relative; }
+        /* 成交量图顶部边界线 */
+        #volume-chart::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 70px;
+            height: 1px;
+            background: #4a5065;
+            z-index: 10;
+        }
+        #indicator-charts { display: flex; flex-direction: column; gap: 0; }
+        .indicator-chart { width: 100%; height: calc(20vh); position: relative; }
+        /* 指标图表顶部边界线 */
+        .indicator-chart::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 70px;
+            height: 1px;
+            background: #4a5065;
+            z-index: 10;
+        }
+        .indicator-chart .chart-title {
+            position: absolute;
+            top: 6px;
+            left: 10px;
+            z-index: 10;
+            font-size: 14px;
+            font-weight: 600;
+            color: #d1d4dc;
+            pointer-events: none;
+            user-select: none;
+        }
+
+        .chart-title {
+            position: absolute;
+            top: 6px;
+            left: 10px;
+            z-index: 10;
+            font-size: 14px;
+            font-weight: 600;
+            color: #d1d4dc;
+            pointer-events: none;
+            user-select: none;
+        }
+        #indicator-panel {
+            width: 10%;
+            background: #1e222d;
+            border: 1px solid #363a45;
+            border-radius: 4px;
+            padding: 8px;
+            font-size: 12px;
+            color: #787b86;
+            overflow-y: auto;
+            position: relative;
+        }
+        #indicator-panel h5 {
+            font-size: 12px;
+            color: #d1d4dc;
+            margin: 0;
+            font-weight: normal;
+        }
+        .indicator-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            margin-bottom: 6px;
+        }
+        .btn-add-indicator {
+            width: 22px; height: 22px;
+            line-height: 22px;
+            text-align: center;
+            padding: 0;
+            font-size: 16px;
+            font-weight: bold;
+            background: #2a2e39;
+            border: 1px solid #363a45;
+            border-radius: 4px;
+            color: #d1d4dc;
+            cursor: pointer;
+        }
+        .btn-add-indicator:hover { border-color: #2962ff; color: #2962ff; }
+        .indicator-dropdown {
+            display: none;
+            position: absolute;
+            top: 30px;
+            right: 8px;
+            background: #2a2e39;
+            border: 1px solid #363a45;
+            border-radius: 4px;
+            z-index: 30;
+            min-width: 100px;
+            overflow: hidden;
+        }
+        .indicator-dropdown.show { display: block; }
+        .indicator-option {
+            padding: 6px 12px;
+            font-size: 12px;
+            cursor: pointer;
+            color: #d1d4dc;
+        }
+        .indicator-option:hover { background: #2962ff; }
+        .indicator-list {
+            list-style: none;
+            margin: 0;
+            padding: 0;
+        }
+        .indicator-list li {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 4px 6px;
+            margin-top: 2px;
+            font-size: 12px;
+            color: #d1d4dc;
+            background: #252938;
+            border-radius: 4px;
+        }
+        .indicator-list .remove-indicator {
+            cursor: pointer;
+            color: #787b86;
+            font-size: 14px;
+            line-height: 1;
+        }
+        .indicator-list .remove-indicator:hover { color: #ef5350; }
+        .indicator-color-dot {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 6px;
+            vertical-align: middle;
+            flex-shrink: 0;
+        }
+        #status { font-size: 12px; color: #787b86; }
+        .price {
+            display: flex;
+            gap: 16px;
+            font-size: 13px;
+            margin-bottom: 8px;
+            color: #787b86;
+        }
+        .price span b { color: #d1d4dc; }
+
+        /* 策略回测面板 */
+        #backtest-section {
+            margin-top: 12px;
+            border-top: 1px solid #363a45;
+            padding-top: 12px;
+        }
+        .bt-header {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+        }
+        .bt-header label {
+            font-size: 13px;
+            color: #787b86;
+        }
+        .bt-header input[type="date"] {
+            background: #2a2e39;
+            color: #d1d4dc;
+            border: 1px solid #363a45;
+            border-radius: 4px;
+            padding: 5px 8px;
+            font-size: 13px;
+            outline: none;
+        }
+        #btn-backtest {
+            background: #2962ff;
+            color: #fff;
+            border: 1px solid #2962ff;
+        }
+        #btn-backtest:disabled { opacity: 0.35; }
+        #bt-status { font-size: 12px; color: #787b86; }
+        .bt-stats {
+            display: flex;
+            gap: 24px;
+            flex-wrap: wrap;
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+        .bt-stats .stat-item span { color: #787b86; margin-right: 6px; }
+        .bt-stats .stat-item b { color: #d1d4dc; }
+        .bt-stats .pos { color: #26a69a; }
+        .bt-stats .neg { color: #ef5350; }
+        .bt-body {
+            display: flex;
+            gap: 12px;
+            height: 240px;
+        }
+        #bt-equity-chart { flex: 1; min-width: 0; }
+        .bt-trades-wrap {
+            width: 360px;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            border: 1px solid #363a45;
+            border-radius: 4px;
+            overflow: hidden;
+        }
+        .bt-trades-wrap h4 {
+            font-size: 13px;
+            color: #787b86;
+            padding: 6px 10px;
+            border-bottom: 1px solid #363a45;
+            background: #1e222d;
+        }
+        .bt-trades {
+            flex: 1;
+            overflow-y: auto;
+            font-size: 12px;
+        }
+        .bt-trades table { width: 100%; border-collapse: collapse; }
+        .bt-trades th, .bt-trades td {
+            padding: 4px 8px;
+            text-align: right;
+            white-space: nowrap;
+            border-bottom: 1px solid #1e222d;
+        }
+        .bt-trades th { color: #787b86; font-weight: normal; position: sticky; top: 0; background: #1e222d; }
+        .bt-trades td:first-child, .bt-trades th:first-child { text-align: left; }
+        .bt-trades .action-buy { color: #26a69a; }
+        .bt-trades .action-sell { color: #ef5350; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <select id="symbol"></select>
+        <button id="btn-daily" class="active" data-freq="daily">日线</button>
+        <button id="btn-minute" data-freq="minute">分钟</button>
+        <div class="divider"></div>
+        <button class="period-btn active" data-period="1" data-freq-type="daily">日</button>
+        <button class="period-btn" data-period="2" data-freq-type="daily">2日</button>
+        <button class="period-btn" data-period="5" data-freq-type="daily">周</button>
+        <button class="period-btn" data-period="15" data-freq-type="daily">半月</button>
+        <button class="period-btn" data-period="30" data-freq-type="daily">月</button>
+        <!-- 分钟级周期按钮（默认隐藏，切换到"分钟"时显示） -->
+        <button class="period-btn minute-only" data-period="5" data-freq-type="minute" hidden>5min</button>
+        <button class="period-btn minute-only" data-period="10" data-freq-type="minute" hidden>10min</button>
+        <button class="period-btn minute-only" data-period="30" data-freq-type="minute" hidden>30min</button>
+        <button class="period-btn minute-only" data-period="60" data-freq-type="minute" hidden>60min</button>
+        <button class="period-btn minute-only" data-period="120" data-freq-type="minute" hidden>120min</button>
+        <button class="period-btn minute-only" data-period="240" data-freq-type="minute" hidden>240min</button>
+        <button class="period-btn minute-only" data-period="480" data-freq-type="minute" hidden>480min</button>
+        <button class="period-btn minute-only" data-period="720" data-freq-type="minute" hidden>720min</button>
+        <button id="btn-left" class="nav-btn" title="向左移动">◀</button>
+        <button id="btn-right" class="nav-btn" title="向右移动">▶</button>
+        <div class="divider"></div>
+        <button id="btn-zoom-out" class="nav-btn" title="缩小窗口">－</button>
+        <span id="window-size-label">100</span>
+        <button id="btn-zoom-in" class="nav-btn" title="放大窗口">＋</button>
+        <span id="status"></span>
+        <div class="header-right">
+            <input type="text" id="symbol-input" placeholder="输入股票代码" title="输入股票代码，如 AAPL">
+            <button id="btn-update-data" title="获取或更新该股票的行情数据">获取数据</button>
+        </div>
+    </div>
+    <div class="price" id="price-info"></div>
+    <div id="chart-area">
+        <div id="chart-col">
+            <div id="kline-chart"><div class="chart-title">K线</div></div>
+            <div id="volume-chart"><div class="chart-title">交易量</div></div>
+            <div id="indicator-charts"></div>
+        </div>
+        <div id="indicator-panel">
+            <div class="indicator-panel-header">
+                <h5>指标</h5>
+                <button class="btn-add-indicator" id="btn-add-indicator" title="添加指标">+</button>
+            </div>
+            <div class="indicator-dropdown" id="indicator-dropdown"></div>
+            <ul class="indicator-list" id="active-indicators"></ul>
+        </div>
+    </div>
+
+    <!-- 策略回测面板 -->
+    <div id="backtest-section">
+        <div class="bt-header">
+            <label>策略</label>
+            <select id="bt-strategy"></select>
+            <label>起始</label>
+            <input type="date" id="bt-start">
+            <label>结束</label>
+            <input type="date" id="bt-end">
+            <label>止盈</label>
+            <select id="bt-take-profit"></select>
+            <label>止损</label>
+            <select id="bt-stop-loss"></select>
+            <button id="btn-backtest">回测</button>
+            <span id="bt-status"></span>
+        </div>
+        <div class="bt-stats" id="bt-stats"></div>
+        <div class="bt-body">
+            <div id="bt-equity-chart"></div>
+            <div class="bt-trades-wrap">
+                <h4>交易明细</h4>
+                <div class="bt-trades" id="bt-trades"></div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let klineChart, candleSeries, volumeChart, volumeSeries;
+        let currentFreq = "daily";
+        let currentPeriod = 1;   // 聚合周期
+        let allData = [];       // 当前已加载的 K 线数据（可能多段拼接）
+        let windowStart = 0;    // 当前窗口起始索引（基于 allData）
+        let baseStatus = "";    // 基础状态文本（不含窗口信息）
+        let currentOffset = 0;  // 当前已加载数据段的 offset（相对末尾）
+        let hasMoreBefore = false; // 当前段之前是否还有更早数据
+        let hasMoreAfter = false;  // 当前段之后是否还有更新数据
+        let isLoading = false;  // 防止重复加载
+        const PAGE_SIZE = 500;    // 每次加载的数据量
+        const MAX_CACHE = 750;   // allData 最大缓存条数（超出后释放另一端旧数据）
+        let WINDOW_SIZE = 100;    // 当前展示窗口大小（可缩放）
+        const STEP = 20;          // 左右移动步长
+        const WINDOW_MIN = 60;    // 窗口最小值
+        const WINDOW_MAX = 300;   // 窗口最大值
+        const WINDOW_STEP = 20;   // 缩放步长
+
+        function initChart() {
+            // 两个图表共享的配置；价格刻度固定宽度，确保时间轴绘图区域等宽
+            const PRICE_SCALE_WIDTH = 70;
+            const commonOptions = {
+                layout: { background: { color: "#131722" }, textColor: "#d1d4dc" },
+                grid: {
+                    vertLines: { color: "#1e222d" },
+                    horzLines: { color: "#1e222d" },
+                },
+                crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+                handleScroll: false,
+                handleScale: false,
+                timeScale: {
+                    borderColor: "#4a5065",
+                    timeVisible: true,
+                    secondsVisible: false,
+                    handleScroll: false,
+                    handleScale: false,
+                },
+                rightPriceScale: { borderColor: "#4a5065" },
+            };
+
+            // K 线图表（上方，隐藏时间轴标签，避免与成交量图重复显示）
+            const klineOptions = Object.assign({}, commonOptions, {
+                timeScale: Object.assign({}, commonOptions.timeScale, { visible: false }),
+            });
+            klineChart = LightweightCharts.createChart(document.getElementById("kline-chart"), klineOptions);
+            candleSeries = klineChart.addCandlestickSeries({
+                upColor: "#26a69a", downColor: "#ef5350",
+                borderUpColor: "#26a69a", borderDownColor: "#ef5350",
+                wickUpColor: "#26a69a", wickDownColor: "#ef5350",
+            });
+
+            // 成交量图表（独立）
+            volumeChart = LightweightCharts.createChart(document.getElementById("volume-chart"), commonOptions);
+            volumeSeries = volumeChart.addHistogramSeries({
+                color: "#26a69a",
+                priceFormat: { type: "volume" },
+            });
+
+            // 强制两个图表的右侧价格刻度等宽，确保绘图区域（时间轴）宽度一致
+            klineChart.priceScale("right").applyOptions({ minimumWidth: PRICE_SCALE_WIDTH });
+            volumeChart.priceScale("right").applyOptions({ minimumWidth: PRICE_SCALE_WIDTH });
+
+            // 根据时间点在窗口数据中查找对应的 K 线数据（宽松匹配字符串/数字格式）
+            function findCandleByTime(time) {
+                if (time == null) return null;
+                const end = Math.min(windowStart + WINDOW_SIZE, allData.length);
+                for (let i = windowStart; i < end; i++) {
+                    if (allData[i].time === time || String(allData[i].time) === String(time)) {
+                        return allData[i];
+                    }
+                }
+                return null;
+            }
+
+            // K线图十字光标移动 → 同步成交量图
+            klineChart.subscribeCrosshairMove((param) => {
+                if (param.time && param.point) {
+                    const found = findCandleByTime(param.time);
+
+                    if (found) {
+                        // 在成交量图的相同时间位置显示十字光标
+                        volumeChart.setCrosshairPosition(
+                            found.volume,
+                            param.time,
+                            volumeSeries
+                        );
+                    } else {
+                        volumeChart.clearCrosshairPosition();
+                    }
+
+                    updatePriceInfo(found);
+
+                } else {
+                    volumeChart.clearCrosshairPosition();
+
+                    if (allData.length > 0) {
+                        updatePriceInfo(allData[allData.length - 1]);
+                    }
+                }
+            });
+
+            // 成交量图十字光标移动 → 同步K线图
+            volumeChart.subscribeCrosshairMove((param) => {
+                if (param.time && param.point) {
+                    const found = findCandleByTime(param.time);
+
+                    if (found) {
+                        // 在K线图的相同时间位置显示十字光标
+                        klineChart.setCrosshairPosition(
+                            found.close,
+                            param.time,
+                            candleSeries
+                        );
+                    } else {
+                        klineChart.clearCrosshairPosition();
+                    }
+
+                    updatePriceInfo(found);
+
+                } else {
+                    klineChart.clearCrosshairPosition();
+
+                    if (allData.length > 0) {
+                        updatePriceInfo(allData[allData.length - 1]);
+                    }
+                }
+            });
+
+            // 同步两个图表的可见时间范围（单向：K线 → 成交量，避免递归）
+            klineChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+                if (!range) return;
+                try { volumeChart.timeScale().setVisibleLogicalRange(range); } catch (e) {}
+            });
+        }
+
+        async function loadSymbols() {
+            const res = await fetch("/api/symbols");
+            const symbols = await res.json();
+            const sel = document.getElementById("symbol");
+            sel.innerHTML = "";
+            symbols.forEach(s => {
+                const opt = document.createElement("option");
+                opt.value = s; opt.textContent = s;
+                sel.appendChild(opt);
+            });
+            if (symbols.length > 0) {
+                document.getElementById("symbol-input").value = sel.value;
+                loadData();
+            }
+        }
+
+        async function loadData(offset = 0) {
+            const symbol = document.getElementById("symbol").value;
+            if (!symbol) return;
+            const status = document.getElementById("status");
+            status.textContent = "加载中...";
+
+            const res = await fetch(`/api/data?symbol=${symbol}&freq=${currentFreq}&period=${currentPeriod}&offset=${offset}`);
+            const resp = await res.json();
+            if (resp.error) { status.textContent = resp.error; return; }
+            if (!resp.data || !resp.data.length) { status.textContent = "无数据"; return; }
+
+            allData = resp.data;
+            // 切换股票/周期时恢复默认窗口大小
+            WINDOW_SIZE = 100;
+            document.getElementById("window-size-label").textContent = WINDOW_SIZE;
+            currentOffset = resp.offset;
+            hasMoreBefore = resp.has_more_before;
+            hasMoreAfter = resp.has_more_after;
+
+            // 默认窗口为最后 WINDOW_SIZE 根
+            windowStart = Math.max(0, allData.length - WINDOW_SIZE);
+
+            baseStatus = `${symbol} · 共 ${resp.total} 根，已加载 ${allData.length} 根`;
+            renderWindow();
+            refreshAllIndicators();
+
+            // 默认显示最后一根 K 线数据
+            updatePriceInfo(allData[allData.length - 1]);
+        }
+
+        function updatePriceInfo(d) {
+            if (!d) {
+                document.getElementById("price-info").innerHTML = "";
+                return;
+            }
+            // 涨跌颜色：close >= open 为绿，否则红
+            const color = d.close >= d.open ? "#26a69a" : "#ef5350";
+            const timeStr = typeof d.time === "string" ? d.time
+                : new Date(d.time * 1000).toLocaleString();
+            document.getElementById("price-info").innerHTML = `
+                <span>${timeStr}</span>
+                <span>开 <b>${d.open}</b></span>
+                <span>高 <b style="color:#26a69a">${d.high}</b></span>
+                <span>低 <b style="color:#ef5350">${d.low}</b></span>
+                <span>收 <b style="color:${color}">${d.close}</b></span>
+                <span>量 <b>${d.volume.toLocaleString()}</b></span>
+            `;
+        }
+
+        async function loadMore(direction) {
+            if (isLoading) return false;
+            const symbol = document.getElementById("symbol").value;
+            if (!symbol) return false;
+
+            isLoading = true;
+            document.getElementById("status").textContent = "加载更多数据...";
+
+            // direction=-1 加载更早数据（offset 增大），direction=1 加载更新数据（offset 减小）
+            const newOffset = direction === -1
+                ? currentOffset + PAGE_SIZE
+                : Math.max(0, currentOffset - PAGE_SIZE);
+
+            const res = await fetch(`/api/data?symbol=${symbol}&freq=${currentFreq}&period=${currentPeriod}&offset=${newOffset}`);
+            const resp = await res.json();
+            if (resp.error || !resp.data || !resp.data.length) {
+                isLoading = false;
+                return false;
+            }
+
+            if (direction === -1) {
+                // 加载更早数据，拼到前面；窗口位置同步平移
+                const loadedLen = resp.data.length;
+                allData = resp.data.concat(allData);
+                windowStart += loadedLen;
+                currentOffset = newOffset;
+                hasMoreBefore = resp.has_more_before;
+                // 超出缓存上限时，裁掉右侧（较新）的旧数据
+                if (allData.length > MAX_CACHE) {
+                    const dropCount = allData.length - MAX_CACHE;
+                    allData = allData.slice(0, MAX_CACHE);
+                    hasMoreAfter = true; // 右侧数据被裁掉，标记为有更新数据可加载
+                }
+            } else {
+                // 加载更新数据，拼到后面；窗口位置不变
+                allData = allData.concat(resp.data);
+                currentOffset = newOffset;
+                hasMoreAfter = resp.has_more_after;
+                // 超出缓存上限时，裁掉左侧（较旧）的旧数据
+                if (allData.length > MAX_CACHE) {
+                    const dropCount = allData.length - MAX_CACHE;
+                    allData = allData.slice(dropCount);
+                    windowStart = Math.max(0, windowStart - dropCount);
+                    hasMoreBefore = true; // 左侧数据被裁掉，标记为有更早数据可加载
+                }
+            }
+
+            // 裁剪后 allData.length 可能变化，刷新状态文本
+            baseStatus = `${symbol} · 共 ${resp.total} 根，已加载 ${allData.length} 根`;
+
+            isLoading = false;
+            return true;
+        }
+
+        function moveWindow(direction) {
+            const newStart = windowStart + direction * STEP;
+
+            // 向左移动到达数据段头部，且有更早数据 → 加载更早段
+            if (direction === -1 && newStart < 0 && hasMoreBefore && !isLoading) {
+                loadMore(-1).then((ok) => {
+                    if (ok) {
+                        // 加载后 windowStart 已平移到新位置，继续向左移动 STEP
+                        // 裁剪后 allData.length 可能变化，需基于裁剪后长度钳位
+                        const maxStart = Math.max(0, allData.length - WINDOW_SIZE);
+                        windowStart = Math.max(0, Math.min(windowStart + direction * STEP, maxStart));
+                        if (allData.length <= WINDOW_SIZE) windowStart = 0;
+                        renderWindow();
+                    }
+                });
+                return;
+            }
+
+            // 向右移动到达数据段尾部，且有更新数据 → 加载更新段
+            if (direction === 1 && newStart + WINDOW_SIZE > allData.length && hasMoreAfter && !isLoading) {
+                loadMore(1).then((ok) => {
+                    if (ok) {
+                        // 裁剪后 allData.length 可能变化，需基于裁剪后长度钳位
+                        const maxStart = Math.max(0, allData.length - WINDOW_SIZE);
+                        windowStart = Math.min(windowStart + direction * STEP, maxStart);
+                        if (allData.length <= WINDOW_SIZE) windowStart = 0;
+                        renderWindow();
+                    }
+                });
+                return;
+            }
+
+            windowStart = Math.max(0, Math.min(newStart, allData.length - WINDOW_SIZE));
+            if (allData.length <= WINDOW_SIZE) windowStart = 0;
+            renderWindow();
+        }
+
+        function renderWindow() {
+            const end = Math.min(windowStart + WINDOW_SIZE, allData.length);
+            const windowData = allData.slice(windowStart, end);
+
+            candleSeries.setData(windowData);
+            volumeSeries.setData(windowData.map(d => ({
+                time: d.time,
+                value: d.volume,
+                color: d.close >= d.open ? "#26a69a55" : "#ef535055",
+            })));
+
+            klineChart.timeScale().fitContent();
+            volumeChart.timeScale().fitContent();
+            renderIndicators();
+            updateNavButtons();
+
+            const idx = document.getElementById("status");
+            idx.textContent = baseStatus + ` · 窗口 ${windowStart + 1}-${end}/${allData.length}`;
+        }
+
+        function updateNavButtons() {
+            // 向左：窗口已在数据段头部且无更早数据 → 禁用
+            const atLeftEdge = windowStart <= 0 && !hasMoreBefore;
+            // 向右：窗口已在数据段尾部且无更新数据 → 禁用
+            const atRightEdge = windowStart + WINDOW_SIZE >= allData.length && !hasMoreAfter;
+            document.getElementById("btn-left").disabled = atLeftEdge || isLoading;
+            document.getElementById("btn-right").disabled = atRightEdge || isLoading;
+            // 缩放按钮：到达上下限时禁用
+            document.getElementById("btn-zoom-in").disabled = (WINDOW_SIZE >= WINDOW_MAX);
+            document.getElementById("btn-zoom-out").disabled = (WINDOW_SIZE <= WINDOW_MIN);
+        }
+
+        function zoomWindow(delta) {
+            const newSize = WINDOW_SIZE + delta * WINDOW_STEP;
+            if (newSize < WINDOW_MIN || newSize > WINDOW_MAX) return;
+            // 放大时保持窗口右端不动（展示更多左侧数据），缩小时从右侧裁剪
+            if (delta > 0) {
+                // 放大：向左扩展，若左端不够则 windowStart 左移
+                windowStart = Math.max(0, windowStart - WINDOW_STEP);
+            } else {
+                // 缩小：从左侧裁剪，windowStart 右移
+                windowStart = Math.min(windowStart + WINDOW_STEP, allData.length - newSize);
+            }
+            WINDOW_SIZE = newSize;
+            document.getElementById("window-size-label").textContent = newSize;
+            // 窗口右端超出数据范围时左移修正
+            if (windowStart + WINDOW_SIZE > allData.length) {
+                windowStart = Math.max(0, allData.length - WINDOW_SIZE);
+            }
+            renderWindow();
+        }
+
+        document.getElementById("symbol").addEventListener("change", () => {
+            document.getElementById("symbol-input").value = document.getElementById("symbol").value;
+            loadData();
+        });
+
+        document.querySelectorAll(".header button[data-freq]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                document.querySelectorAll(".header button[data-freq]").forEach(b => b.classList.remove("active"));
+                btn.classList.add("active");
+                currentFreq = btn.dataset.freq;
+
+                const dailyBtns = document.querySelectorAll('.period-btn[data-freq-type="daily"]');
+                const minuteBtns = document.querySelectorAll('.period-btn[data-freq-type="minute"]');
+                if (currentFreq === "minute") {
+                    // 切到分钟：隐藏日线周期按钮，显示分钟周期按钮
+                    dailyBtns.forEach(b => { b.hidden = true; b.disabled = true; b.classList.remove("active"); });
+                    minuteBtns.forEach(b => { b.hidden = false; b.disabled = false; });
+                    // 默认选中 5min
+                    const defaultMin = minuteBtns[0];
+                    defaultMin.classList.add("active");
+                    currentPeriod = parseInt(defaultMin.dataset.period);
+                } else {
+                    // 切到日线：隐藏分钟周期按钮，显示日线周期按钮
+                    minuteBtns.forEach(b => { b.hidden = true; b.disabled = true; b.classList.remove("active"); });
+                    dailyBtns.forEach(b => { b.hidden = false; b.disabled = false; });
+                    // 默认选中 日
+                    const defaultDaily = document.querySelector('.period-btn[data-period="1"][data-freq-type="daily"]');
+                    defaultDaily.classList.add("active");
+                    currentPeriod = 1;
+                }
+                loadData();
+            });
+        });
+
+        document.querySelectorAll(".period-btn").forEach(btn => {
+            btn.addEventListener("click", () => {
+                if (btn.disabled || btn.hidden) return;
+                // 仅切换同类型的按钮
+                const freqType = btn.dataset.freqType;
+                document.querySelectorAll(`.period-btn[data-freq-type="${freqType}"]`).forEach(b => b.classList.remove("active"));
+                btn.classList.add("active");
+                currentPeriod = parseInt(btn.dataset.period);
+                loadData();
+            });
+        });
+
+        document.getElementById("btn-left").addEventListener("click", () => moveWindow(-1));
+        document.getElementById("btn-right").addEventListener("click", () => moveWindow(1));
+        document.getElementById("btn-zoom-in").addEventListener("click", () => zoomWindow(1));
+        document.getElementById("btn-zoom-out").addEventListener("click", () => zoomWindow(-1));
+
+        // ==================== 获取/更新数据 ==================== //
+        async function updateData() {
+            const input = document.getElementById("symbol-input");
+            const symbol = input.value.trim().toUpperCase();
+            if (!symbol) {
+                document.getElementById("status").textContent = "请输入股票代码";
+                return;
+            }
+
+            const btn = document.getElementById("btn-update-data");
+            const status = document.getElementById("status");
+            btn.disabled = true;
+            status.textContent = `正在获取 ${symbol} 数据...`;
+
+            try {
+                const res = await fetch("/api/update_data", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ symbol }),
+                });
+                // 先检查响应是否为 JSON，避免解析 HTML 错误页
+                const contentType = res.headers.get("content-type") || "";
+                if (!contentType.includes("application/json")) {
+                    const text = await res.text();
+                    // 提取 HTML 标题或截取前 200 字符作为错误信息
+                    const titleMatch = text.match(/<title>(.*?)<\/title>/i);
+                    const msg = titleMatch ? titleMatch[1] : text.slice(0, 200);
+                    status.textContent = `服务器返回非 JSON 响应 (${res.status}): ${msg}`;
+                    return;
+                }
+                const resp = await res.json();
+                if (resp.error) {
+                    status.textContent = resp.error;
+                    return;
+                }
+                status.textContent = `${symbol} 数据已更新 · 日线 ${resp.daily} 根，分钟线 ${resp.minute} 根`;
+                // 刷新股票下拉列表并选中新获取的股票
+                await loadSymbols();
+                const sel = document.getElementById("symbol");
+                sel.value = symbol;
+                loadData();
+            } catch (e) {
+                status.textContent = "获取数据失败: " + e.message;
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        document.getElementById("btn-update-data").addEventListener("click", updateData);
+        document.getElementById("symbol-input").addEventListener("keydown", (e) => {
+            if (e.key === "Enter") updateData();
+        });
+
+        // ==================== 策略回测 ==================== //
+        let btChart, btEquitySeries;
+
+        function initBacktestChart() {
+            btChart = LightweightCharts.createChart(document.getElementById("bt-equity-chart"), {
+                layout: { background: { color: "#131722" }, textColor: "#d1d4dc" },
+                grid: {
+                    vertLines: { color: "#1e222d" },
+                    horzLines: { color: "#1e222d" },
+                },
+                crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+                handleScroll: false,
+                handleScale: false,
+                timeScale: { borderColor: "#363a45" },
+                rightPriceScale: { borderColor: "#363a45" },
+            });
+
+            btEquitySeries = btChart.addAreaSeries({
+                lineColor: "#2962ff",
+                topColor: "rgba(41,98,255,0.4)",
+                bottomColor: "rgba(41,98,255,0.02)",
+                lineWidth: 2,
+            });
+        }
+
+        async function loadStrategies() {
+            const res = await fetch("/api/strategies");
+            const strategies = await res.json();
+            const sel = document.getElementById("bt-strategy");
+            sel.innerHTML = "";
+            strategies.forEach(s => {
+                const opt = document.createElement("option");
+                opt.value = s.key; opt.textContent = s.name;
+                sel.appendChild(opt);
+            });
+        }
+
+        function initProfitLossSelects() {
+            // 止盈/止损：每 5% 为 1 级，最大到 50%
+            const tpSel = document.getElementById("bt-take-profit");
+            const slSel = document.getElementById("bt-stop-loss");
+            for (let pct = 5; pct <= 50; pct += 5) {
+                const tpOpt = document.createElement("option");
+                tpOpt.value = (pct / 100).toFixed(2);
+                tpOpt.textContent = pct + "%";
+                if (pct === 20) tpOpt.selected = true; // 默认 20%
+                tpSel.appendChild(tpOpt);
+
+                const slOpt = document.createElement("option");
+                slOpt.value = (pct / 100).toFixed(2);
+                slOpt.textContent = pct + "%";
+                if (pct === 5) slOpt.selected = true; // 默认 5%
+                slSel.appendChild(slOpt);
+            }
+        }
+
+        function setBtStatus(msg) {
+            document.getElementById("bt-status").textContent = msg;
+        }
+
+        function renderBtStats(stats) {
+            const el = document.getElementById("bt-stats");
+            const retClass = stats.return_pct >= 0 ? "pos" : "neg";
+            const retSign = stats.return_pct >= 0 ? "+" : "";
+            el.innerHTML = `
+                <div class="stat-item"><span>初始资金</span><b>$${stats.initial_capital.toLocaleString()}</b></div>
+                <div class="stat-item"><span>最终总资产</span><b>$${stats.final_total.toLocaleString()}</b></div>
+                <div class="stat-item"><span>现金</span><b>$${stats.final_cash.toLocaleString()}</b></div>
+                <div class="stat-item"><span>持仓</span><b>${stats.final_position}</b></div>
+                <div class="stat-item"><span>收益率</span><b class="${retClass}">${retSign}${stats.return_pct}%</b></div>
+            `;
+        }
+
+        function renderBtEquity(equity) {
+            if (!btEquitySeries) return;
+            const data = equity.map(d => ({ time: d.time, value: d.total }));
+            btEquitySeries.setData(data);
+            btChart.timeScale().fitContent();
+        }
+
+        function renderBtTrades(trades) {
+            const el = document.getElementById("bt-trades");
+            if (!trades.length) {
+                el.innerHTML = '<div style="padding:10px;color:#787b86;">无交易记录</div>';
+                return;
+            }
+            let html = `<table><thead><tr>
+                <th>时间</th><th>操作</th><th>价格</th><th>持仓</th><th>总资产</th>
+            </tr></thead><tbody>`;
+            trades.forEach(t => {
+                const cls = t.action === "buy" ? "action-buy" : "action-sell";
+                const label = t.action === "buy" ? "买入" : "卖出";
+                html += `<tr>
+                    <td>${t.time}</td>
+                    <td class="${cls}">${label}</td>
+                    <td>$${t.price}</td>
+                    <td>${t.holdings}</td>
+                    <td>$${t.total.toLocaleString()}</td>
+                </tr>`;
+            });
+            html += "</tbody></table>";
+            el.innerHTML = html;
+        }
+
+        async function runBacktest() {
+            const symbol = document.getElementById("symbol").value;
+            const strategy = document.getElementById("bt-strategy").value;
+            const start = document.getElementById("bt-start").value || null;
+            const end = document.getElementById("bt-end").value || null;
+
+            if (!symbol) { setBtStatus("请先选择股票"); return; }
+            if (!strategy) { setBtStatus("请选择策略"); return; }
+
+            const btn = document.getElementById("btn-backtest");
+            btn.disabled = true;
+            setBtStatus("回测中...");
+
+            try {
+                const res = await fetch("/api/backtest", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        symbol, strategy,
+                        freq: currentFreq,
+                        period: currentPeriod,
+                        start, end,
+                        capital: 100000,
+                        take_profit: parseFloat(document.getElementById("bt-take-profit").value),
+                        stop_loss: parseFloat(document.getElementById("bt-stop-loss").value),
+                    }),
+                });
+                const resp = await res.json();
+                if (resp.error) {
+                    setBtStatus(resp.error);
+                    return;
+                }
+                renderBtStats(resp.stats);
+                renderBtEquity(resp.equity);
+                renderBtTrades(resp.trades);
+                setBtStatus(`回测完成 · ${resp.trades.length} 笔交易`);
+            } catch (e) {
+                setBtStatus("回测请求失败: " + e.message);
+            } finally {
+                btn.disabled = false;
+            }
+        }
+
+        document.getElementById("btn-backtest").addEventListener("click", runBacktest);
+
+        window.addEventListener("resize", () => {
+            const chartCol = document.getElementById("chart-col");
+            if (chartCol) {
+                const w = chartCol.clientWidth;
+                if (klineChart) klineChart.applyOptions({ width: w });
+                if (volumeChart) volumeChart.applyOptions({ width: w });
+                // 拉伸独立指标图表
+                for (const entry of Object.values(indicatorSeriesMap)) {
+                    if (entry.chart) {
+                        try { entry.chart.applyOptions({ width: w }); } catch (e) {}
+                    }
+                }
+            }
+            if (btChart) btChart.applyOptions({ width: document.getElementById("bt-equity-chart").clientWidth });
+        });
+
+        // ==================== 指标面板 ==================== //
+        const availableIndicators = ["MA", "EMA", "RSI", "MACD"];       // 可选的指标列表
+        const activeIndicators = new Set();               // 已添加的指标 key
+        const indicatorSeriesMap = {};                    // { key: { series / histogramSeries, macdSeries, signalSeries, fullData } }
+        const INDICATOR_PERIOD = 20;                      // 默认指标周期
+        const INDICATOR_CONFIG = {
+            "MA":   { label: "MA",  period: 20, color: "#2962ff" },
+            "EMA":  { label: "EMA", period: 20, color: "#ff6d00" },
+            "RSI":  { label: "RSI(14)", period: 14, color: "#e91e63" },
+            "MACD": { label: "MACD(12,26,9)", fast: 12, slow: 26, signal: 9,
+                      macdColor: "#2196f3", signalColor: "#ff9800", histogramUp: "#26a69a", histogramDown: "#ef5350" },
+        };
+        const indicatorInstanceConfigs = {};          // 实例配置 { "MA_5": { baseKey, label, period, color }, ... }
+
+        // MA / EMA 颜色调色板（每次添加自动分配未使用的颜色）
+        const MA_COLORS  = ["#2962ff", "#00bfa5", "#e91e63", "#ff6d00", "#7c4dff", "#00e5ff", "#ff5252", "#69f0ae"];
+        const EMA_COLORS = ["#ff6d00", "#2962ff", "#00bfa5", "#e91e63", "#7c4dff", "#ff5252", "#00e5ff", "#69f0ae"];
+
+        /** 为 MA/EMA 实例分配一个尚未使用的颜色 */
+        function _pickColor(baseKey) {
+            const palette = baseKey === "MA" ? MA_COLORS : EMA_COLORS;
+            const used = new Set();
+            for (const [k, v] of Object.entries(indicatorInstanceConfigs)) {
+                if (v.baseKey === baseKey) used.add(v.color);
+            }
+            for (const c of palette) {
+                if (!used.has(c)) return c;
+            }
+            // 全部用过了则循环（按实例数取模）
+            return palette[used.size % palette.length];
+        }
+
+        // 初始化下拉菜单选项
+        function initIndicatorDropdown() {
+            const dropdown = document.getElementById("indicator-dropdown");
+            dropdown.innerHTML = "";
+            availableIndicators.forEach(key => {
+                const opt = document.createElement("div");
+                opt.className = "indicator-option";
+                const cfg = INDICATOR_CONFIG[key] || {};
+                opt.textContent = cfg.label || key;
+                opt.dataset.key = key;
+                opt.addEventListener("click", () => {
+                    if (key === "MA" || key === "EMA") {
+                        const defaultPeriod = cfg.period || 20;
+                        const input = parseInt(prompt(`${key} 周期 (默认${defaultPeriod}):`, defaultPeriod));
+                        if (input > 0) {
+                            addIndicator(key, input);
+                        }
+                    } else {
+                        addIndicator(key);
+                    }
+                    closeDropdown();
+                });
+                dropdown.appendChild(opt);
+            });
+        }
+
+        function toggleDropdown() {
+            const dropdown = document.getElementById("indicator-dropdown");
+            dropdown.classList.toggle("show");
+        }
+
+        function closeDropdown() {
+            document.getElementById("indicator-dropdown").classList.remove("show");
+        }
+
+        // 点击面板外部时关闭下拉菜单
+        document.addEventListener("click", (e) => {
+            const panel = document.getElementById("indicator-panel");
+            if (panel && !panel.contains(e.target)) {
+                closeDropdown();
+            }
+        });
+
+        document.getElementById("btn-add-indicator").addEventListener("click", (e) => {
+            e.stopPropagation();
+            toggleDropdown();
+        });
+
+        function removeIndicator(key) {
+            activeIndicators.delete(key);
+            // 移除图表（独立图表或 K 线图上的系列）
+            _removeIndicatorSeries(key);
+            delete indicatorSeriesMap[key];
+            delete indicatorInstanceConfigs[key];
+            // 移除面板条目
+            const li = document.querySelector(`#active-indicators li[data-indicator="${key}"]`);
+            if (li) li.remove();
+        }
+
+        async function addIndicator(baseKey, customPeriod) {
+            // 对于 MA/EMA 可自定义周期，生成唯一实例 key
+            let instanceKey = baseKey;
+            if ((baseKey === "MA" || baseKey === "EMA") && customPeriod != null) {
+                instanceKey = `${baseKey}_${customPeriod}`;
+            }
+            if (activeIndicators.has(instanceKey)) return;
+            activeIndicators.add(instanceKey);
+
+            // 构建实例配置（MA/EMA 自动分配不同颜色）
+            const baseCfg = INDICATOR_CONFIG[baseKey] || {};
+            let cfg;
+            if (instanceKey !== baseKey) {
+                const color = _pickColor(baseKey);
+                cfg = {
+                    baseKey,
+                    label: `${baseKey}(${customPeriod})`,
+                    period: customPeriod,
+                    color,
+                };
+            } else {
+                cfg = Object.assign({ baseKey }, baseCfg);
+            }
+            indicatorInstanceConfigs[instanceKey] = cfg;
+
+            // 添加面板条目
+            const list = document.getElementById("active-indicators");
+            const li = document.createElement("li");
+            li.dataset.indicator = instanceKey;
+            li.innerHTML = `
+                <span><span class="indicator-color-dot" style="background:${cfg.color}"></span>${cfg.label || instanceKey}</span>
+                <span class="remove-indicator" title="移除">✕</span>
+            `;
+            li.querySelector(".remove-indicator").addEventListener("click", (e) => {
+                e.stopPropagation();
+                removeIndicator(instanceKey);
+            });
+            list.appendChild(li);
+
+            // 请求指标数据
+            await fetchAndDrawIndicator(instanceKey);
+        }
+
+        async function fetchAndDrawIndicator(key) {
+            const symbol = document.getElementById("symbol").value;
+            if (!symbol) { console.warn("fetchAndDrawIndicator: 没有选中股票"); return; }
+
+            // 优先使用实例配置，回退到基础配置
+            const cfg = indicatorInstanceConfigs[key] || INDICATOR_CONFIG[key] || {};
+            const baseKey = cfg.baseKey || key;
+
+            // 构建请求 URL
+            let url = `/api/indicator?symbol=${symbol}&freq=${currentFreq}&period=${currentPeriod}&indicator=${baseKey}`;
+            if (baseKey === "MACD") {
+                const macdCfg = indicatorInstanceConfigs[key] || INDICATOR_CONFIG["MACD"] || {};
+                url += `&macd_fast=${macdCfg.fast || 12}&macd_slow=${macdCfg.slow || 26}&macd_signal=${macdCfg.signal || 9}`;
+            } else {
+                url += `&indicator_period=${cfg.period || INDICATOR_PERIOD}`;
+            }
+            console.log(`[指标] 请求: ${url}`);
+            try {
+                const res = await fetch(url);
+                const resp = await res.json();
+                if (resp.error || !resp.data || !resp.data.length) {
+                    console.warn(`[指标] ${key} 无数据:`, resp.error || "返回空数组");
+                    return;
+                }
+                console.log(`[指标] ${key} 返回 ${resp.data.length} 个数据点，首条:`, resp.data[0], "末条:", resp.data[resp.data.length - 1]);
+
+                // 先移除旧系列（如果存在）
+                _removeIndicatorSeries(key);
+
+                if (baseKey === "MACD") {
+                    _drawMACD(resp.data, key);
+                } else if (baseKey === "RSI") {
+                    _drawRSI(resp.data, key);
+                } else {
+                    _drawLineIndicator(key, resp.data, cfg.color || "#ffffff");
+                }
+
+                // 同步到当前窗口范围
+                renderIndicators();
+            } catch (e) {
+                console.error(`[指标] 获取 ${key} 失败:`, e);
+            }
+        }
+
+        /** 移除指定指标的图表系列（或销毁整个图表） */
+        function _removeIndicatorSeries(key) {
+            const entry = indicatorSeriesMap[key];
+            if (!entry) return;
+            if (key === "MACD" || key === "RSI") {
+                // RSI / MACD 拥有独立图表，销毁图表并移除容器
+                try { entry.chart.remove(); } catch (e) {}
+                if (entry.container && entry.container.parentNode) {
+                    entry.container.parentNode.removeChild(entry.container);
+                }
+            } else {
+                // MA / EMA 绘制在 K 线图上，仅移除系列
+                try { klineChart.removeSeries(entry.series); } catch (e) {}
+            }
+        }
+
+        /** 创建指标专用独立图表容器 */
+        function _createIndicatorChart(key, title) {
+            const container = document.createElement("div");
+            container.className = "indicator-chart";
+            container.id = `indicator-chart-${key.toLowerCase()}`;
+            container.innerHTML = `<div class="chart-title">${title}</div>`;
+            document.getElementById("indicator-charts").appendChild(container);
+
+            const chart = LightweightCharts.createChart(container, {
+                layout: { background: { color: "#131722" }, textColor: "#d1d4dc" },
+                grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
+                crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+                handleScroll: false,
+                handleScale: false,
+                timeScale: { borderColor: "#4a5065", timeVisible: true, secondsVisible: false },
+                rightPriceScale: { borderColor: "#4a5065" },
+            });
+            chart.priceScale("right").applyOptions({ minimumWidth: 70 });
+            return { chart, container };
+        }
+
+        /** 绘制 MA / EMA 类型的单线指标 */
+        function _drawLineIndicator(key, data, color) {
+            const lineSeries = klineChart.addLineSeries({ color, lineWidth: 1.5 });
+            lineSeries.setData(data);
+            indicatorSeriesMap[key] = { series: lineSeries, fullData: data };
+            console.log(`[指标] ${key} 线系列创建完成，数据: ${data.length} 条`);
+        }
+
+        /** 绘制 RSI 指标：独立图表，位于交易量图下方 */
+        function _drawRSI(data, key = "RSI") {
+            const cfg = INDICATOR_CONFIG["RSI"];
+            const { chart, container } = _createIndicatorChart(key, cfg.label);
+            const rsiSeries = chart.addLineSeries({
+                color: cfg.color,
+                lineWidth: 1.5,
+            });
+            rsiSeries.setData(data);
+
+            // 添加超买(70)/超卖(30)参考线
+            const overboughtLine = chart.addLineSeries({
+                color: "#ef5350", lineWidth: 1, lineStyle: 2,
+                priceLineVisible: false, lastValueVisible: false,
+            });
+            overboughtLine.setData(data.map(d => ({ time: d.time, value: 70 })));
+            const oversoldLine = chart.addLineSeries({
+                color: "#26a69a", lineWidth: 1, lineStyle: 2,
+                priceLineVisible: false, lastValueVisible: false,
+            });
+            oversoldLine.setData(data.map(d => ({ time: d.time, value: 30 })));
+
+            chart.timeScale().fitContent();
+
+            // 同步十字光标
+            _syncIndicatorChartCrosshair(chart, key);
+
+            indicatorSeriesMap[key] = { chart, container, series: rsiSeries, overboughtLine, oversoldLine, fullData: data };
+            console.log(`[指标] RSI 独立图表创建完成，数据: ${data.length} 条`);
+        }
+
+        /** 绘制 MACD 指标：独立图表，包含柱状图 + 快慢线 */
+        function _drawMACD(data, key = "MACD") {
+            const cfg = INDICATOR_CONFIG["MACD"];
+            const { chart, container } = _createIndicatorChart(key, cfg.label);
+
+            // histogram 柱状图
+            const histogramData = data.map(d => ({
+                time: d.time,
+                value: d.histogram,
+                color: d.histogram >= 0 ? cfg.histogramUp : cfg.histogramDown,
+            }));
+            const histogramSeries = chart.addHistogramSeries({});
+            histogramSeries.setData(histogramData);
+
+            // MACD 线
+            const macdSeries = chart.addLineSeries({
+                color: cfg.macdColor,
+                lineWidth: 1,
+            });
+            macdSeries.setData(data.map(d => ({ time: d.time, value: d.macd })));
+
+            // 信号线
+            const signalSeries = chart.addLineSeries({
+                color: cfg.signalColor,
+                lineWidth: 1,
+            });
+            signalSeries.setData(data.map(d => ({ time: d.time, value: d.signal })));
+
+            chart.timeScale().fitContent();
+
+            // 同步十字光标
+            _syncIndicatorChartCrosshair(chart, key);
+
+            indicatorSeriesMap[key] = {
+                chart, container,
+                histogramSeries, macdSeries, signalSeries, fullData: data,
+            };
+            console.log(`[指标] MACD 独立图表创建完成，数据: ${data.length} 条`);
+        }
+
+        /** 同步独立指标图表与 K 线图的十字光标 */
+        function _syncIndicatorChartCrosshair(chart, key) {
+            // K线图 → 指标图
+            klineChart.subscribeCrosshairMove((param) => {
+                if (!param.time || !param.point) {
+                    try { chart.clearCrosshairPosition(); } catch (e) {}
+                    return;
+                }
+                const entry = indicatorSeriesMap[key];
+                if (!entry || !entry.fullData) return;
+                // 按时间在指标全量数据中查找
+                const found = entry.fullData.find(d => d.time === param.time || String(d.time) === String(param.time));
+                if (!found) {
+                    try { chart.clearCrosshairPosition(); } catch (e) {}
+                    return;
+                }
+                let val, series;
+                if (key === "RSI") {
+                    val = found.value;
+                    series = entry.series;
+                } else if (key === "MACD") {
+                    val = found.macd;
+                    series = entry.macdSeries;
+                }
+                if (val != null && series) {
+                    try { chart.setCrosshairPosition(val, param.time, series); } catch (e) {}
+                }
+            });
+
+            // 指标图 → K线图
+            chart.subscribeCrosshairMove((param) => {
+                if (!param.time || !param.point) {
+                    try { klineChart.clearCrosshairPosition(); } catch (e) {}
+                    return;
+                }
+                const end = Math.min(windowStart + WINDOW_SIZE, allData.length);
+                for (let i = windowStart; i < end; i++) {
+                    if (allData[i].time === param.time || String(allData[i].time) === String(param.time)) {
+                        try { klineChart.setCrosshairPosition(allData[i].close, param.time, candleSeries); } catch (e) {}
+                        updatePriceInfo(allData[i]);
+                        return;
+                    }
+                }
+                try { klineChart.clearCrosshairPosition(); } catch (e) {}
+            });
+
+            // 同步可见时间范围：K线 → 指标图
+            klineChart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+                if (!range) return;
+                try { chart.timeScale().setVisibleLogicalRange(range); } catch (e) {}
+            });
+        }
+
+        function renderIndicators() {
+            const end = Math.min(windowStart + WINDOW_SIZE, allData.length);
+            if (allData.length === 0) { return; }
+
+            const winStartTime = allData[windowStart].time;
+            const winEndTime = allData[end - 1].time;
+
+            for (const [key, entry] of Object.entries(indicatorSeriesMap)) {
+                if (!entry || !entry.fullData) continue;
+                const sliced = entry.fullData.filter(d => d.time >= winStartTime && d.time <= winEndTime);
+                if (sliced.length === 0) continue;
+                if (key === "MACD") {
+                    try { entry.histogramSeries.setData(sliced.map(d => ({ time: d.time, value: d.histogram, color: d.histogram >= 0 ? INDICATOR_CONFIG["MACD"].histogramUp : INDICATOR_CONFIG["MACD"].histogramDown }))); } catch (e) {}
+                    try { entry.macdSeries.setData(sliced.map(d => ({ time: d.time, value: d.macd }))); } catch (e) {}
+                    try { entry.signalSeries.setData(sliced.map(d => ({ time: d.time, value: d.signal }))); } catch (e) {}
+                    try { entry.chart.timeScale().fitContent(); } catch (e) {}
+                } else if (key === "RSI") {
+                    try { entry.series.setData(sliced); } catch (e) {}
+                    try { entry.overboughtLine.setData(sliced.map(d => ({ time: d.time, value: 70 }))); } catch (e) {}
+                    try { entry.oversoldLine.setData(sliced.map(d => ({ time: d.time, value: 30 }))); } catch (e) {}
+                    try { entry.chart.timeScale().fitContent(); } catch (e) {}
+                } else {
+                    try { entry.series.setData(sliced); } catch (e) {}
+                }
+            }
+        }
+
+        // 切换数据时，清除所有指标并重新拉取
+        async function refreshAllIndicators() {
+            // 先移除所有图表上的指标线
+            for (const key of Object.keys(indicatorSeriesMap)) {
+                _removeIndicatorSeries(key);
+            }
+            // 清空映射表
+            for (const k of Object.keys(indicatorSeriesMap)) {
+                delete indicatorSeriesMap[k];
+            }
+            // 重新拉取所有活跃指标
+            const keys = Array.from(activeIndicators);
+            for (const key of keys) {
+                await fetchAndDrawIndicator(key);
+            }
+        }
+
+        initIndicatorDropdown();
+        initChart();
+        initBacktestChart();
+        initProfitLossSelects();
+        loadSymbols();
+        loadStrategies();
+    </script>
+</body>
+</html>

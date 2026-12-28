@@ -1,0 +1,55 @@
+# ===== 敏感文件 =====
+.env
+.env.*
+*.env
+secrets.json
+config/local.py
+
+# ===== Python 环境 =====
+.venv/
+venv/
+env/
+ENV/
+.uv-build/
+
+# ===== Python 缓存 =====
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+*.egg
+
+# ===== 数据 / 运行时产物 =====
+dataset/
+trade_record/*.db
+trade_record/*.sqlite
+trade_record/*.sqlite3
+*.db
+*.sqlite
+*.sqlite3
+
+# ===== 构建产物 =====
+build/
+dist/
+*.spec
+*.log
+
+# ===== IDE / 编辑器 =====
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ===== 系统 / 杂项 =====
+.DS_Store
+Thumbs.db
+nul
+
+# ===== 测试 / 覆盖率 =====
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
