@@ -7,7 +7,7 @@ import numpy as np
 from flask import Flask, jsonify, request, send_file
 
 from load_data import load_data
-from get_data import update_or_fetch_data
+from get_data import update_or_fetch_data, update_or_fetch_cn_data
 from strategy import list_strategies, get_strategy
 from indicator import Indicator, EXPOSED_INDICATORS
 
@@ -127,9 +127,24 @@ def index():
     return send_file(os.path.join(BASE_DIR, "templates", "index.html"))
 
 
+def _symbol_market(symbol):
+    """根据代码后缀判断所属市场：A 股（.SH/.SZ/.BJ）返回 'cn'，其余（美股）返回 'us'。"""
+    m = symbol.upper()
+    if m.endswith(".US"):
+        return "us"
+    for suffix in (".SH", ".SZ", ".BJ"):
+        if m.endswith(suffix):
+            return "cn"
+    return "us"
+
+
 @app.route("/api/symbols")
 def api_symbols():
-    return jsonify(_list_symbols())
+    market = request.args.get("market", "us")
+    symbols = _list_symbols()
+    if market in ("us", "cn"):
+        symbols = [s for s in symbols if _symbol_market(s) == market]
+    return jsonify(symbols)
 
 
 @app.route("/api/data")
@@ -349,6 +364,7 @@ def api_update_data():
 
     请求 JSON:
         symbol: 股票代码
+        market: us | cn，缺省时按代码后缀自动判断（.SH/.SZ/.BJ 视为 A 股）
 
     如果本地不存在该 symbol 的数据，则从上市起全量拉取（日线+分钟线）；
     如果已存在，则增量更新到最后交易日。
@@ -364,8 +380,15 @@ def api_update_data():
     if not symbol:
         return jsonify({"error": "缺少 symbol 参数"}), 400
 
+    # A 股代码带 .SH/.SZ/.BJ 后缀，直接按后缀路由到 AlphaFeed，避免误走美股(Alpaca)通道
+    detected = _symbol_market(symbol)
+    market = "cn" if detected == "cn" else (body.get("market") or detected)
+
     try:
-        result = update_or_fetch_data(symbol, dataset_dir=DATASET_DIR)
+        if market == "cn":
+            result = update_or_fetch_cn_data(symbol, dataset_dir=DATASET_DIR)
+        else:
+            result = update_or_fetch_data(symbol, dataset_dir=DATASET_DIR)
     except BaseException as e:
         return jsonify({"error": f"获取数据失败: {type(e).__name__}: {e}"}), 500
 

@@ -320,6 +320,10 @@
 <body>
     <div class="header">
         <select id="symbol"></select>
+        <select id="market" title="选择市场">
+            <option value="us">美股</option>
+            <option value="cn">A股</option>
+        </select>
         <button id="btn-daily" class="active" data-freq="daily">日线</button>
         <button id="btn-minute" data-freq="minute">分钟</button>
         <div class="divider"></div>
@@ -395,6 +399,7 @@
     <script>
         let klineChart, candleSeries, volumeChart, volumeSeries;
         let currentFreq = "daily";
+        let currentMarket = "us";  // 当前市场: us(美股) | cn(A股)
         let currentPeriod = 1;   // 聚合周期
         let allData = [];       // 当前已加载的 K 线数据（可能多段拼接）
         let windowStart = 0;    // 当前窗口起始索引（基于 allData）
@@ -529,7 +534,7 @@
         }
 
         async function loadSymbols() {
-            const res = await fetch("/api/symbols");
+            const res = await fetch(`/api/symbols?market=${currentMarket}`);
             const symbols = await res.json();
             const sel = document.getElementById("symbol");
             sel.innerHTML = "";
@@ -741,6 +746,24 @@
             loadData();
         });
 
+        // 市场切换：更新股票列表与输入框提示
+        function updateSymbolInputPlaceholder() {
+            const input = document.getElementById("symbol-input");
+            if (currentMarket === "cn") {
+                input.placeholder = "如 600519.SH";
+                input.title = "输入 A 股代码，如 600519.SH / 000001.SZ";
+            } else {
+                input.placeholder = "输入股票代码";
+                input.title = "输入股票代码，如 AAPL";
+            }
+        }
+
+        document.getElementById("market").addEventListener("change", () => {
+            currentMarket = document.getElementById("market").value;
+            updateSymbolInputPlaceholder();
+            loadSymbols();
+        });
+
         document.querySelectorAll(".header button[data-freq]").forEach(btn => {
             btn.addEventListener("click", () => {
                 document.querySelectorAll(".header button[data-freq]").forEach(b => b.classList.remove("active"));
@@ -805,7 +828,7 @@
                 const res = await fetch("/api/update_data", {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ symbol }),
+                    body: JSON.stringify({ symbol, market: currentMarket }),
                 });
                 // 先检查响应是否为 JSON，避免解析 HTML 错误页
                 const contentType = res.headers.get("content-type") || "";
@@ -1396,6 +1419,7 @@
             }
         }
 
+        updateSymbolInputPlaceholder();
         initIndicatorDropdown();
         initChart();
         initBacktestChart();
