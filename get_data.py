@@ -1,7 +1,7 @@
 import os
 from datetime import datetime, timedelta
 from dotenv import load_dotenv
-from alphafeed import AlphaFeed
+import baostock as bs
 from alpaca.data import StockHistoricalDataClient
 from alpaca.data.requests import StockBarsRequest
 from alpaca.data.timeframe import TimeFrame
@@ -12,14 +12,16 @@ load_dotenv()
 api_key = os.getenv("APCA_API_KEY_ID")
 secret_key = os.getenv("APCA_API_SECRET_KEY")
 
-# AlphaFeed 用于获取中国 A 股（沪深京）行情
-af = AlphaFeed(api_key=os.getenv("API_KEY"))
+# A 股数据源 baostock 相关配置
+# period -> baostock frequency：日线 "d"，分钟线 "5"/"15"/"30"/"60"
+CN_BS_FREQ = {"1d": "d", "5m": "5", "15m": "15", "30m": "30", "60m": "60"}
+# 分钟周期 -> 分钟数，用于增量更新时推算下一步起始时间
+CN_MINUTE_PERIODS = {"5m": 5, "15m": 15, "30m": 30, "60m": 60}
+# K 线字段
+CN_DAILY_FIELDS = "date,code,open,high,low,close,preclose,volume,amount,adjustflag,turn,tradestatus,pctChg,isST"
+CN_MINUTE_FIELDS = "date,time,code,open,high,low,close,volume,amount,adjustflag"
 
-# AlphaFeed 分钟周期 -> 分钟数，用于增量更新时推算下一步起始时间
-CN_MINUTE_PERIODS = {"1m": 1, "5m": 5, "15m": 15, "30m": 30, "60m": 60}
-
-# AlphaFeed 单次返回的 K 线数量上限（默认 100，此处取最大 10000）
-CN_MAX_COUNT = 10000
+_bs_logged_in = False
 
 
 def get_history_data(symbol, start_time, end_time):
@@ -187,62 +189,104 @@ def update_or_fetch_data(symbol, dataset_dir="dataset"):
         return result
 
 
-def _to_ms(value):
-    """将 datetime / 日期字符串 / 毫秒时间戳统一转为毫秒时间戳（AlphaFeed 时间参数所需）。"""
-    if isinstance(value, str):
-        value = datetime.fromisoformat(value)
-    if isinstance(value, datetime):
-        return int(value.timestamp() * 1000)
-    return int(value)
+def _ensure_bs_login():
+    """确保 baostock 已登录（进程内只登录一次）。"""
+    global _bs_logged_in
+    if not _bs_logged_in:
+        bs.login()
+        _bs_logged_in = True
 
 
-def _cn_normalize(df):
-    """将 AlphaFeed 返回的 DataFrame 统一以时间为索引，便于合并去重与本地加载。
+def _to_bs_code(symbol):
+    """将 AlphaFeed 风格代码转为 baostock 代码。
 
-    优先使用 trade_time 列（日线为当日 0 点、分钟线为对应分钟），退回到 trade_date。
+    如 "600519.SH" -> "sh.600519"、"000001.SZ" -> "sz.000001"、"920047.BJ" -> "bj.920047"；
+    若已是 baostock 形式则原样返回。
     """
-    if "trade_time" in df.columns:
-        time_col = "trade_time"
-    elif "trade_date" in df.columns:
-        time_col = "trade_date"
-    else:
+    code, sep, suffix = symbol.partition(".")
+    if sep and suffix.upper() in ("SH", "SZ", "BJ"):
+        return f"{suffix.lower()}.{code}"
+    return symbol
+
+
+def _to_date_str(value):
+    """将 datetime / 日期字符串 / 毫秒时间戳统一转为 'YYYY-MM-DD'（baostock 时间参数所需）。"""
+    if isinstance(value, str):
+        return value[:10]
+    if isinstance(value, datetime):
+        return value.strftime("%Y-%m-%d")
+    # 毫秒时间戳
+    return datetime.fromtimestamp(value / 1000).strftime("%Y-%m-%d")
+
+
+def _bs_normalize(df, is_minute):
+    """将 baostock 返回的 DataFrame 转为数值类型，并以时间为索引（索引名 timestamp）。"""
+    if df.empty:
         return df
 
-    df[time_col] = pd.to_datetime(df[time_col])
-    df = df.set_index(time_col)
+    if is_minute and "time" in df.columns:
+        # baostock time 形如 20240701093500000（YYYYMMDDHHMMSSsss），取前 14 位解析
+        ts = pd.to_datetime(df["time"].str[:14], format="%Y%m%d%H%M%S", errors="coerce")
+        df = df.set_index(ts)
+    elif "date" in df.columns:
+        df = df.set_index(pd.to_datetime(df["date"], errors="coerce"))
+
     df.index.name = "timestamp"
+
+    for col in ("open", "high", "low", "close", "preclose", "volume", "amount", "pctChg"):
+        if col in df.columns:
+            df[col] = pd.to_numeric(df[col], errors="coerce")
+
     return df.sort_index()
 
 
-def get_cn_history_data(symbol, start_time, end_time, period="1m"):
-    """获取中国 A 股在某段时间内的历史行情数据并保存为 CSV。
+def _fetch_bs_kline(symbol, start_time, end_time, period):
+    """按 period 从 baostock 获取 K 线数据，返回以时间为索引的 DataFrame。"""
+    _ensure_bs_login()
+
+    freq = CN_BS_FREQ.get(period, period)
+    is_minute = freq in ("5", "15", "30", "60")
+    fields = CN_MINUTE_FIELDS if is_minute else CN_DAILY_FIELDS
+
+    rs = bs.query_history_k_data_plus(
+        _to_bs_code(symbol),
+        fields,
+        start_date=_to_date_str(start_time),
+        end_date=_to_date_str(end_time),
+        frequency=freq,
+        adjustflag="3",
+    )
+    if rs.error_code != "0":
+        raise RuntimeError(f"baostock 查询失败: {rs.error_code} {rs.error_msg}")
+
+    data_list = []
+    while rs.next():
+        data_list.append(rs.get_row_data())
+
+    df = pd.DataFrame(data_list, columns=rs.fields)
+    return _bs_normalize(df, is_minute)
+
+
+def get_cn_history_data(symbol, start_time, end_time, period="1d"):
+    """获取中国 A 股在某段时间内的历史行情数据并保存为 CSV（数据源：baostock）。
 
     参数:
         symbol (str): 股票代码，如 "600519.SH"（上交所）/ "000001.SZ"（深交所）
         start_time: 开始时间（datetime / 日期字符串 / 毫秒时间戳均可）
         end_time: 结束时间（datetime / 日期字符串 / 毫秒时间戳均可）
-        period (str): K 线周期。日线 "1d"/"1w"/"1M"/"1Q"/"1Y"；
-                      分钟线 "1m"/"5m"/"15m"/"30m"/"60m"。默认为 "1m"
+        period (str): K 线周期。日线 "1d"；分钟线 "5m"/"15m"/"30m"/"60m"
 
     返回:
         pd.DataFrame: 行情数据
     """
-    df = af.klines.get(
-        symbol,
-        period=period,
-        count=CN_MAX_COUNT,
-        start_time=_to_ms(start_time),
-        end_time=_to_ms(end_time),
-        to_dataframe=True,
-    )
-    df = _cn_normalize(df)
+    df = _fetch_bs_kline(symbol, start_time, end_time, period)
     df.to_csv(f"{symbol}.csv")
     return df
 
 
 def get_cn_history_data_parquet(symbol, start_time, end_time,
-                                dataset_dir="dataset", minute_period="1m"):
-    """获取 A 股日线和分钟级行情数据，分别保存为 Parquet 文件。
+                                dataset_dir="dataset", minute_period="5m"):
+    """获取 A 股日线和分钟级行情数据，分别保存为 Parquet 文件（数据源：baostock）。
 
     日线数据保存至 dataset/daily/，分钟数据保存至 dataset/minute/。
 
@@ -251,7 +295,7 @@ def get_cn_history_data_parquet(symbol, start_time, end_time,
         start_time: 开始时间（datetime / 日期字符串 / 毫秒时间戳均可）
         end_time: 结束时间（datetime / 日期字符串 / 毫秒时间戳均可）
         dataset_dir (str): 根目录，默认为 dataset
-        minute_period (str): 分钟线周期，可选 "1m"/"5m"/"15m"/"30m"/"60m"。默认为 "1m"
+        minute_period (str): 分钟线周期，可选 "5m"/"15m"/"30m"/"60m"。默认为 "5m"
 
     返回:
         dict: {"daily": daily_df, "minute": minute_df}
@@ -263,20 +307,11 @@ def get_cn_history_data_parquet(symbol, start_time, end_time,
         ("minute", minute_period, "minute"),
     ]:
         try:
-            df = af.klines.get(
-                symbol,
-                period=period,
-                count=CN_MAX_COUNT,
-                start_time=_to_ms(start_time),
-                end_time=_to_ms(end_time),
-                to_dataframe=True,
-            )
+            df = _fetch_bs_kline(symbol, start_time, end_time, period)
         except Exception as e:
-            # 分钟 K 线可能因账号权限不足而失败，此时跳过该周期，保留已获取的日线
+            # 某一周期获取失败时跳过，保留其它周期已获取的数据
             print(f"[{symbol}] {label} 获取失败，已跳过: {type(e).__name__}: {e}")
             continue
-
-        df = _cn_normalize(df)
 
         # 确保子目录存在
         save_dir = os.path.join(dataset_dir, subdir)
@@ -291,8 +326,8 @@ def get_cn_history_data_parquet(symbol, start_time, end_time,
     return result
 
 
-def update_or_fetch_cn_data(symbol, dataset_dir="dataset", minute_period="1m"):
-    """获取或更新某只 A 股的全部行情数据。
+def update_or_fetch_cn_data(symbol, dataset_dir="dataset", minute_period="5m"):
+    """获取或更新某只 A 股的全部行情数据（数据源：baostock）。
 
     - 如果 dataset 中不存在该 symbol 的数据，则从较早时间开始获取直到当前的
       全部数据（日线 + 分钟线），分别保存为 Parquet 文件。
@@ -302,7 +337,7 @@ def update_or_fetch_cn_data(symbol, dataset_dir="dataset", minute_period="1m"):
     参数:
         symbol (str): 股票代码，如 "600519.SH"
         dataset_dir (str): 根目录，默认为 dataset
-        minute_period (str): 分钟线周期，可选 "1m"/"5m"/"15m"/"30m"/"60m"。默认为 "1m"
+        minute_period (str): 分钟线周期，可选 "5m"/"15m"/"30m"/"60m"。默认为 "5m"
 
     返回:
         dict: {"daily": daily_df, "minute": minute_df} 更新后的完整数据
@@ -322,12 +357,11 @@ def update_or_fetch_cn_data(symbol, dataset_dir="dataset", minute_period="1m"):
 
     if missing:
         # 不存在：从较早时间开始拉取全部数据
-        # AlphaFeed 会自动过滤掉上市前的数据，因此用一个足够早的起始时间即可
+        # baostock 会自动过滤掉上市前的数据，因此用一个足够早的起始时间即可
         start_time = datetime(2000, 1, 1)
-        end_time = now
-        print(f"[{symbol}] 本地未找到数据，从 {start_time.date()} 获取到 {end_time.date()}")
+        print(f"[{symbol}] 本地未找到数据，从 {start_time.date()} 获取到 {now.date()}")
         return get_cn_history_data_parquet(
-            symbol, start_time, end_time,
+            symbol, start_time, now,
             dataset_dir=dataset_dir, minute_period=minute_period,
         )
     else:
@@ -353,26 +387,17 @@ def update_or_fetch_cn_data(symbol, dataset_dir="dataset", minute_period="1m"):
                 if label == "daily":
                     step = timedelta(days=1)
                 else:
-                    step = timedelta(minutes=CN_MINUTE_PERIODS.get(minute_period, 1))
+                    step = timedelta(minutes=CN_MINUTE_PERIODS.get(minute_period, 5))
                 start_time = last_ts.to_pydatetime() + step
 
-            end_time = now
-            print(f"[{symbol}] [{label}] 更新数据：从 {start_time} 到 {end_time}")
+            print(f"[{symbol}] [{label}] 更新数据：从 {start_time} 到 {now}")
 
             try:
-                df = af.klines.get(
-                    symbol,
-                    period=period,
-                    count=CN_MAX_COUNT,
-                    start_time=_to_ms(start_time),
-                    end_time=_to_ms(end_time),
-                    to_dataframe=True,
-                )
+                new_df = _fetch_bs_kline(symbol, start_time, now, period)
             except Exception as e:
-                # 分钟 K 线可能因账号权限不足而失败，此时跳过该周期，保留日线
+                # 某一周期获取失败时跳过，保留其它周期数据
                 print(f"[{symbol}] [{label}] 获取失败，已跳过: {type(e).__name__}: {e}")
                 continue
-            new_df = _cn_normalize(df)
 
             # 合并去重
             if not new_df.empty:
